@@ -16,6 +16,7 @@ use scrobble_daemon::{
 };
 use scrobble_ipc::{IpcRequest, IpcResponse, MAX_MESSAGE_BYTES, local_socket_name};
 use scrobble_keyring::OsKeyringVault;
+use scrobble_storage::VideoPreferences;
 use serde::Serialize;
 use tauri::{
     AppHandle, Emitter, Manager, State, WindowEvent,
@@ -101,6 +102,18 @@ async fn refresh_ytmusic_identity(
 #[tauri::command]
 async fn pause_sync(context: State<'_, DesktopContext>) -> Result<(), String> {
     set_paused(&context.runtime, true).await
+}
+
+#[tauri::command]
+async fn set_video_preferences(
+    context: State<'_, DesktopContext>,
+    preferences: VideoPreferences,
+) -> Result<(), String> {
+    context
+        .runtime
+        .set_video_preferences(preferences)
+        .await
+        .map_err(|error| error.to_string())
 }
 
 #[tauri::command]
@@ -286,6 +299,7 @@ pub fn run() {
             sync_now,
             pause_sync,
             resume_sync,
+            set_video_preferences,
             save_ytmusic_credentials,
             refresh_ytmusic_identity,
             save_lastfm_application,

@@ -4,6 +4,7 @@ import type {
   ActivityPage,
   ActivityStatus,
   RuntimeStatus,
+  VideoPreferences,
   SyncReport,
   YouTubeMusicAccountInfo,
 } from "@scrobble-bridge/ui";
@@ -112,12 +113,14 @@ const DEMO_STATUS: RuntimeStatus = {
   lastfm_authorized: true,
   lastfm_username: "demo_listener",
   paused: false,
+  video_preferences: { identify_videos: true, submit_unidentified_videos: true },
   last_attempt_at: new Date(Date.now() - 4 * 60_000).toISOString(),
   last_success_at: new Date(Date.now() - 4 * 60_000).toISOString(),
   next_scheduled_at: new Date(Date.now() + 26 * 60_000).toISOString(),
   last_error_code: null,
   last_error_message: null,
   last_report: null,
+  history_restarted_at: null,
   pending: 2,
   retryable: 1,
   rejected: 1,
@@ -217,6 +220,8 @@ export const desktop = {
   sync: () => command<SyncReport>("sync_now"),
   pause: () => command<void>("pause_sync"),
   resume: () => command<void>("resume_sync"),
+  setVideoPreferences: (preferences: VideoPreferences) =>
+    command<void>("set_video_preferences", { preferences }),
   saveYouTubeMusic: (
     accountId: string,
     authUser: number,

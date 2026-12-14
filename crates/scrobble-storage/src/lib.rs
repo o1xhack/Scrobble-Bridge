@@ -86,7 +86,17 @@ CREATE INDEX IF NOT EXISTS idx_outbox_activity_status
 
 PRAGMA user_version = 2;
 "#;
-const SCHEMA_VERSION: u32 = 2;
+const MIGRATION_V3: &str = r#"
+BEGIN;
+ALTER TABLE sync_state ADD COLUMN identify_videos INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE sync_state ADD COLUMN submit_unidentified_videos INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE history_snapshots ADD COLUMN gap_started_at TEXT;
+ALTER TABLE sync_state ADD COLUMN history_restarted_at TEXT;
+
+PRAGMA user_version = 3;
+COMMIT;
+"#;
+const SCHEMA_VERSION: u32 = 3;
 
 #[derive(Debug, Error)]
 pub enum StorageError {
@@ -125,6 +135,24 @@ pub struct StoredSyncState {
     pub paused: bool,
     pub last_attempt_at: Option<DateTime<Utc>>,
     pub last_success_at: Option<DateTime<Utc>>,
+    pub history_restarted_at: Option<DateTime<Utc>>,
+    pub video_preferences: VideoPreferences,
+}
+
+/// How plays of uploaded videos, rather than catalog songs, are scrobbled.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct VideoPreferences {
+    pub identify_videos: bool,
+    pub submit_unidentified_videos: bool,
+}
+
+impl Default for VideoPreferences {
+    fn default() -> Self {
+        Self {
+            identify_videos: true,
+            submit_unidentified_videos: true,
+        }
+    }
 }
 
 impl Storage {
@@ -174,6 +202,11 @@ impl Storage {
         if schema_version == 1 {
             connection.execute_batch(MIGRATION_V2)?;
         }
+        let schema_version: u32 =
+            connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
+        if schema_version == 2 {
+            connection.execute_batch(MIGRATION_V3)?;
+        }
         Ok(Self {
             connection: Mutex::new(connection),
             _instance_lock: instance_lock,
@@ -196,6 +229,43 @@ impl Storage {
         payload
             .map(|payload| serde_json::from_str(&payload).map_err(StorageError::from))
             .transpose()
+    }
+
+    /// When the current history first stopped aligning with the stored
+    /// snapshot. Cleared whenever the snapshot advances.
+    pub fn gap_started_at(&self, account_id: &str) -> Result<Option<DateTime<Utc>>, StorageError> {
+        let connection = self
+            .connection
+            .lock()
+            .map_err(|_| StorageError::LockPoisoned)?;
+        let started: Option<Option<String>> = connection
+            .query_row(
+                "SELECT gap_started_at FROM history_snapshots WHERE account_id = ?1",
+                [account_id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        started
+            .flatten()
+            .as_deref()
+            .map(parse_timestamp)
+            .transpose()
+    }
+
+    pub fn mark_gap_started(
+        &self,
+        account_id: &str,
+        started_at: DateTime<Utc>,
+    ) -> Result<(), StorageError> {
+        let connection = self
+            .connection
+            .lock()
+            .map_err(|_| StorageError::LockPoisoned)?;
+        connection.execute(
+            "UPDATE history_snapshots SET gap_started_at = ?2 WHERE account_id = ?1",
+            params![account_id, timestamp(started_at)],
+        )?;
+        Ok(())
     }
 
     /// Atomically advances the source snapshot and inserts newly inferred plays.
@@ -493,31 +563,63 @@ impl Storage {
             .connection
             .lock()
             .map_err(|_| StorageError::LockPoisoned)?;
-        let stored: Option<(Option<String>, Option<String>, Option<String>)> = connection
+        let stored = connection
             .query_row(
                 r#"
-                SELECT paused_reason, last_attempt_at, last_success_at
+                SELECT paused_reason, last_attempt_at, last_success_at,
+                    history_restarted_at, identify_videos, submit_unidentified_videos
                 FROM sync_state
                 WHERE account_id = ?1
                 "#,
                 [account_id],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                |row| {
+                    let times: [Option<String>; 3] = [row.get(1)?, row.get(2)?, row.get(3)?];
+                    Ok((
+                        row.get::<_, Option<String>>(0)?.is_some(),
+                        times,
+                        VideoPreferences {
+                            identify_videos: row.get(4)?,
+                            submit_unidentified_videos: row.get(5)?,
+                        },
+                    ))
+                },
             )
             .optional()?;
-        let Some((paused_reason, last_attempt_at, last_success_at)) = stored else {
+        let Some((paused, times, video_preferences)) = stored else {
             return Ok(StoredSyncState::default());
         };
+        let [last_attempt_at, last_success_at, history_restarted_at] =
+            times.map(|time| time.as_deref().map(parse_timestamp).transpose());
         Ok(StoredSyncState {
-            paused: paused_reason.is_some(),
-            last_attempt_at: last_attempt_at
-                .as_deref()
-                .map(parse_timestamp)
-                .transpose()?,
-            last_success_at: last_success_at
-                .as_deref()
-                .map(parse_timestamp)
-                .transpose()?,
+            paused,
+            last_attempt_at: last_attempt_at?,
+            last_success_at: last_success_at?,
+            history_restarted_at: history_restarted_at?,
+            video_preferences,
         })
+    }
+
+    pub fn mark_history_restarted(
+        &self,
+        account_id: &str,
+        restarted_at: DateTime<Utc>,
+    ) -> Result<(), StorageError> {
+        let connection = self
+            .connection
+            .lock()
+            .map_err(|_| StorageError::LockPoisoned)?;
+        let restarted_at = timestamp(restarted_at);
+        connection.execute(
+            r#"
+            INSERT INTO sync_state (account_id, history_restarted_at, updated_at)
+            VALUES (?1, ?2, ?2)
+            ON CONFLICT(account_id) DO UPDATE SET
+                history_restarted_at = excluded.history_restarted_at,
+                updated_at = excluded.updated_at
+            "#,
+            params![account_id, restarted_at],
+        )?;
+        Ok(())
     }
 
     pub fn is_paused(&self, account_id: &str) -> Result<bool, StorageError> {
@@ -539,6 +641,37 @@ impl Storage {
                 updated_at = excluded.updated_at
             "#,
             params![account_id, paused.then_some("user"), now],
+        )?;
+        Ok(())
+    }
+
+    pub fn set_video_preferences(
+        &self,
+        account_id: &str,
+        preferences: VideoPreferences,
+    ) -> Result<(), StorageError> {
+        let connection = self
+            .connection
+            .lock()
+            .map_err(|_| StorageError::LockPoisoned)?;
+        let now = timestamp(Utc::now());
+        connection.execute(
+            r#"
+            INSERT INTO sync_state (
+                account_id, identify_videos, submit_unidentified_videos, updated_at
+            )
+            VALUES (?1, ?2, ?3, ?4)
+            ON CONFLICT(account_id) DO UPDATE SET
+                identify_videos = excluded.identify_videos,
+                submit_unidentified_videos = excluded.submit_unidentified_videos,
+                updated_at = excluded.updated_at
+            "#,
+            params![
+                account_id,
+                preferences.identify_videos,
+                preferences.submit_unidentified_videos,
+                now
+            ],
         )?;
         Ok(())
     }
@@ -705,7 +838,8 @@ fn upsert_snapshot(
         ON CONFLICT(account_id) DO UPDATE SET
             observed_at = excluded.observed_at,
             payload = excluded.payload,
-            updated_at = excluded.updated_at
+            updated_at = excluded.updated_at,
+            gap_started_at = NULL
         "#,
         params![
             snapshot.account_id,
@@ -1024,6 +1158,22 @@ mod tests {
             storage.mark_sync_success("default", succeeded_at).unwrap();
             storage.set_paused("default", true).unwrap();
             assert!(storage.is_paused("default").unwrap());
+            storage
+                .mark_history_restarted("default", attempted_at)
+                .unwrap();
+            assert_eq!(
+                storage.sync_state("default").unwrap().video_preferences,
+                VideoPreferences::default()
+            );
+            storage
+                .set_video_preferences(
+                    "default",
+                    VideoPreferences {
+                        identify_videos: true,
+                        submit_unidentified_videos: false,
+                    },
+                )
+                .unwrap();
         }
         let reopened = Storage::open(&path).unwrap();
         assert_eq!(
@@ -1032,6 +1182,11 @@ mod tests {
                 paused: true,
                 last_attempt_at: Some(succeeded_at),
                 last_success_at: Some(succeeded_at),
+                history_restarted_at: Some(attempted_at),
+                video_preferences: VideoPreferences {
+                    identify_videos: true,
+                    submit_unidentified_videos: false,
+                },
             }
         );
         reopened.set_paused("default", false).unwrap();
@@ -1079,8 +1234,8 @@ mod tests {
         assert!(matches!(
             Storage::open(&path),
             Err(StorageError::UnsupportedSchema {
-                found: 3,
-                supported: 2
+                found: 4,
+                supported: 3
             })
         ));
 

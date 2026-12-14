@@ -8,6 +8,7 @@
     type Locale,
     type RuntimeStatus,
     type SyncReport,
+    type VideoPreferences,
   } from "@scrobble-bridge/ui";
   import { onMount } from "svelte";
   import { ApiClient, type PairedDevice, type PairingRequest } from "./api";
@@ -35,6 +36,8 @@
       retrying: "Retrying",
       syncNow: "Sync now",
       syncBaseline: "History baseline saved. New plays will sync from now on.",
+      syncHistoryRestarted:
+        "YouTube Music history had a long gap. Syncing restarted from now; plays during the gap were not sent to Last.fm.",
       syncNoChanges:
         "Checked successfully. No new listening activity was found.",
       syncAccepted: "Synced {count} track(s) to Last.fm.",
@@ -43,6 +46,13 @@
       syncIncomplete:
         "Some tracks were not accepted by Last.fm. They remain queued for retry or need attention.",
       resume: "Resume",
+      preferencesSaved: "Settings saved.",
+      identifyVideos: "Identify songs in videos",
+      identifyVideosBody:
+        "Find the artist and song in concert clips and other uploaded videos, and submit them only after Last.fm confirms them.",
+      submitUnidentified: "Submit videos that can't be identified",
+      submitUnidentifiedBody:
+        "Send them with the video title and channel name. Turn off to skip them.",
       pause: "Pause",
       resumed: "Synchronization resumed.",
       paused: "Synchronization paused.",
@@ -109,12 +119,20 @@
       retrying: "等待重试",
       syncNow: "立即同步",
       syncBaseline: "已保存历史基准；之后出现的新播放会自动同步。",
+      syncHistoryRestarted:
+        "YouTube Music 历史中断太久，已从现在重新开始同步；中断期间的播放没有提交到 Last.fm。",
       syncNoChanges: "检查正常，没有发现新的收听记录。",
       syncAccepted: "已成功同步 {count} 首歌曲到 Last.fm。",
       syncGap:
         "YouTube Music 历史无法安全衔接，本轮没有向 Last.fm 提交新记录；程序会继续自动重试。",
       syncIncomplete: "部分歌曲尚未被 Last.fm 接受，已保留等待重试或需要处理。",
       resume: "继续",
+      preferencesSaved: "设置已保存。",
+      identifyVideos: "识别视频里的歌曲",
+      identifyVideosBody:
+        "演唱会、打歌节目等普通视频，会从标题中找出歌手和歌名，经 Last.fm 确认后再提交。",
+      submitUnidentified: "提交无法识别的视频",
+      submitUnidentifiedBody: "按视频标题和频道名提交；关闭后会跳过这类视频。",
       pause: "暂停",
       resumed: "已继续同步。",
       paused: "已暂停同步。",
@@ -225,6 +243,8 @@
         return { error: true, value: text.syncIncomplete };
       case "baseline":
         return { error: false, value: text.syncBaseline };
+      case "history_restarted":
+        return { error: false, value: text.syncHistoryRestarted };
       case "synced":
         return {
           error: false,
@@ -252,8 +272,22 @@
     }
   }
 
+  async function saveVideoPreferences(
+    change: Partial<VideoPreferences>,
+    input: HTMLInputElement,
+  ) {
+    if (!client || !status) return;
+    const next = { ...status.video_preferences, ...change };
+    await run(() => client!.setVideoPreferences(next), text.preferencesSaved);
+    // A failed save leaves the stored value unchanged, so Svelte would not
+    // reset the checkbox on its own.
+    if (error) input.checked = !input.checked;
+  }
+
   function runtimeErrorText(current: RuntimeStatus) {
     if (current.last_error_code === "history_gap") return text.syncGap;
+    if (current.last_error_code === "history_restarted")
+      return text.syncHistoryRestarted;
     if (current.last_error_code === "submission_incomplete")
       return text.syncIncomplete;
     return current.last_error_message;
@@ -442,6 +476,39 @@
             )}>{status.paused ? text.resume : text.pause}</button
         >
       </div>
+    </section>
+
+    <section class="card video-preferences">
+      <label
+        ><input
+          type="checkbox"
+          checked={status.video_preferences.identify_videos}
+          disabled={busy}
+          onchange={(event) =>
+            saveVideoPreferences(
+              { identify_videos: event.currentTarget.checked },
+              event.currentTarget,
+            )}
+        /><span
+          ><strong>{text.identifyVideos}</strong>
+          <small>{text.identifyVideosBody}</small></span
+        ></label
+      >
+      <label
+        ><input
+          type="checkbox"
+          checked={status.video_preferences.submit_unidentified_videos}
+          disabled={busy || !status.video_preferences.identify_videos}
+          onchange={(event) =>
+            saveVideoPreferences(
+              { submit_unidentified_videos: event.currentTarget.checked },
+              event.currentTarget,
+            )}
+        /><span
+          ><strong>{text.submitUnidentified}</strong>
+          <small>{text.submitUnidentifiedBody}</small></span
+        ></label
+      >
     </section>
 
     {#if status.last_error_message}<div class="alert error">

@@ -5,6 +5,7 @@ mod model;
 mod normalize;
 mod reconcile;
 mod timestamp;
+mod video_title;
 
 pub use fingerprint::candidate_fingerprint;
 pub use model::{
@@ -15,3 +16,4 @@ pub use reconcile::{ReconcileOutcome, reconcile_history};
 pub use timestamp::{
     DEFAULT_TRACK_SECONDS, infer_scrobble_candidates, infer_scrobble_candidates_at_indices,
 };
+pub use video_title::video_title_candidates;

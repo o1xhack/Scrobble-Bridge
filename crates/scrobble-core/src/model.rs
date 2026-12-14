@@ -10,6 +10,10 @@ pub struct Track {
     pub artist: String,
     pub album: Option<String>,
     pub duration_seconds: Option<u32>,
+    /// An uploaded video whose uploader channel stands in for the artist, so
+    /// the title may need identifying before it is scrobbled.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub uploaded_video: bool,
 }
 
 impl Track {
@@ -24,6 +28,7 @@ impl Track {
             artist: artist.into(),
             album: None,
             duration_seconds: None,
+            uploaded_video: false,
         }
     }
 }
