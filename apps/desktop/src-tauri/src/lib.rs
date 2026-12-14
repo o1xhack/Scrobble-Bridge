@@ -335,12 +335,11 @@ fn build_tray(app: &mut tauri::App) -> tauri::Result<()> {
     #[cfg(not(target_os = "macos"))]
     let tray_icon = Image::from_bytes(include_bytes!("../icons/32x32.png"))?;
 
+    // Drawn as a template on macOS so it follows the menu bar's appearance.
     let tray = TrayIconBuilder::with_id("main")
-        .icon(tray_icon)
+        .icon_templated(tray_icon)
         .tooltip("Scrobble Bridge")
         .menu(&menu);
-    #[cfg(target_os = "macos")]
-    let tray = tray.icon_as_template(true);
 
     tray.show_menu_on_left_click(false)
         .on_menu_event(|app, event| handle_tray_menu(app, event.id.as_ref()))
