@@ -13,7 +13,7 @@ const jsonVersionFiles = [
   "apps/desktop/package.json",
   "apps/web/package.json",
   "apps/extension/package.json",
-  "apps/extension/public/manifest.json",
+  "apps/extension/manifest.json",
   "packages/ui/package.json",
   "apps/desktop/src-tauri/tauri.conf.json",
 ];
@@ -21,10 +21,16 @@ const jsonVersionFiles = [
 let previousVersion;
 for (const relativePath of jsonVersionFiles) {
   const path = resolve(repositoryRoot, relativePath);
-  const document = JSON.parse(readFileSync(path, "utf8"));
-  previousVersion ??= document.version;
-  document.version = nextVersion;
-  writeFileSync(path, `${JSON.stringify(document, null, 2)}\n`);
+  const contents = readFileSync(path, "utf8");
+  previousVersion ??= JSON.parse(contents).version;
+  // Edit only the version line so each file keeps its own formatting.
+  const nextContents = contents.replace(
+    /("version":\s*")[^"]+(")/,
+    `$1${nextVersion}$2`,
+  );
+  if (nextContents === contents)
+    throw new Error(`Could not update the version in ${relativePath}`);
+  writeFileSync(path, nextContents);
 }
 
 const cargoPath = resolve(repositoryRoot, "Cargo.toml");
@@ -41,10 +47,15 @@ for (const relativePath of ["README.md", "docs/zh-CN/README.md"]) {
   const contents = readFileSync(path, "utf8");
   writeFileSync(
     path,
-    contents.replaceAll(
-      `Scrobble Bridge_${previousVersion}_`,
-      `Scrobble Bridge_${nextVersion}_`,
-    ),
+    contents
+      .replaceAll(
+        `Scrobble.Bridge_${previousVersion}_`,
+        `Scrobble.Bridge_${nextVersion}_`,
+      )
+      .replaceAll(
+        `/releases/download/v${previousVersion}/`,
+        `/releases/download/v${nextVersion}/`,
+      ),
   );
 }
 

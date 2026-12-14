@@ -649,6 +649,12 @@
     }
   }
 
+  // Releases are named with two parts, such as 1.1; the build tools still
+  // need a full semantic version, so a zero patch number is hidden.
+  function displayVersion(version: string) {
+    return version.replace(/^(\d+\.\d+)\.0$/, "$1");
+  }
+
   function videoRuleText(preferences: VideoPreferences) {
     if (!preferences.identify_videos) return text.videoRuleRaw;
     return preferences.submit_unidentified_videos
@@ -898,7 +904,7 @@
             <strong
               >{text.updateAvailableBody.replace(
                 "{version}",
-                softwareUpdate.available_version,
+                displayVersion(softwareUpdate.available_version),
               )}</strong
             >
             {#if softwareUpdate.notes}
@@ -1330,7 +1336,9 @@
               class="setting-copy"
               ><strong>{text.softwareUpdates}</strong>
               <p>
-                {text.currentVersion}: {softwareUpdate?.current_version ?? "—"} ·
+                {text.currentVersion}: {softwareUpdate
+                  ? displayVersion(softwareUpdate.current_version)
+                  : "—"} ·
                 {text.dailyUpdateBody}
               </p>
               <small

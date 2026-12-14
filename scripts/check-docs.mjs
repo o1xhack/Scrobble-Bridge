@@ -4,11 +4,15 @@ import process from "node:process";
 
 const root = process.cwd();
 const documents = ["README.md", "docs/zh-CN/README.md"];
+const { version } = JSON.parse(
+  await readFile(path.join(root, "package.json"), "utf8"),
+);
+const releaseDownloads = `https://github.com/o1xhack/Scrobble-Bridge/releases/download/v${version}/`;
 
 const requiredText = {
   "README.md": [
     "docs/zh-CN/README.md",
-    "https://github.com/o1xhack/Scrobble-Bridge/releases/download/v1.0.0/",
+    releaseDownloads,
     "Download",
     "runtime-tested only on an Apple silicon Mac",
     "Windows and Docker/NAS builds are **Experimental**",
@@ -16,7 +20,7 @@ const requiredText = {
   ],
   "docs/zh-CN/README.md": [
     "../../README.md",
-    "https://github.com/o1xhack/Scrobble-Bridge/releases/download/v1.0.0/",
+    releaseDownloads,
     "下载",
     "只在 Apple Silicon Mac 上做过运行测试",
     "Windows 和 Docker/NAS 版本均为 **Experimental（实验性版本）**",
