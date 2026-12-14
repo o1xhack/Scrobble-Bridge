@@ -1,4 +1,8 @@
-import type { RuntimeStatus, SyncReport } from "@scrobble-bridge/ui";
+import type {
+  RuntimeStatus,
+  SyncReport,
+  VideoPreferences,
+} from "@scrobble-bridge/ui";
 
 export interface PairingRequest {
   code: string;
@@ -28,6 +32,13 @@ export class ApiClient {
 
   resume(): Promise<void> {
     return this.request("/api/v1/resume", { method: "POST" });
+  }
+
+  setVideoPreferences(preferences: VideoPreferences): Promise<void> {
+    return this.request("/api/v1/preferences/videos", {
+      method: "PUT",
+      body: JSON.stringify(preferences),
+    });
   }
 
   saveYouTubeMusic(payload: {

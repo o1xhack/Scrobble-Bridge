@@ -536,6 +536,8 @@ fn parse_renderer(renderer: &Value, source_position: u32) -> Option<HistoryItem>
 
     let metadata_runs = columns.get(1).and_then(column_runs).unwrap_or(&[]);
     let mut artists = Vec::new();
+    let mut has_catalog_artist = false;
+    let mut has_uploader_channel = false;
     let mut album = None;
     let mut fallback_text = Vec::new();
 
@@ -552,7 +554,12 @@ fn parse_renderer(renderer: &Value, source_position: u32) -> Option<HistoryItem>
             .pointer("/navigationEndpoint/browseEndpoint/browseEndpointContextSupportedConfigs/browseEndpointContextMusicConfig/pageType")
             .and_then(Value::as_str);
         match page_type {
-            Some("MUSIC_PAGE_TYPE_ARTIST" | "MUSIC_PAGE_TYPE_USER_CHANNEL") => {
+            Some("MUSIC_PAGE_TYPE_ARTIST") => {
+                has_catalog_artist = true;
+                artists.push(text.to_owned());
+            }
+            Some("MUSIC_PAGE_TYPE_USER_CHANNEL") => {
+                has_uploader_channel = true;
                 artists.push(text.to_owned());
             }
             Some("MUSIC_PAGE_TYPE_ALBUM") => album = Some(text.to_owned()),
@@ -582,6 +589,16 @@ fn parse_renderer(renderer: &Value, source_position: u32) -> Option<HistoryItem>
         .and_then(Value::as_str)
         .and_then(parse_duration);
 
+    // YouTube Music labels user uploads UGC. Without that label, an uploader
+    // channel standing in for the artist means the same thing.
+    let uploaded_video = match renderer
+        .pointer("/overlay/musicItemThumbnailOverlayRenderer/content/musicPlayButtonRenderer/playNavigationEndpoint/watchEndpoint/watchEndpointMusicSupportedConfigs/watchEndpointMusicConfig/musicVideoType")
+        .and_then(Value::as_str)
+    {
+        Some(video_type) => video_type == "MUSIC_VIDEO_TYPE_UGC",
+        None => has_uploader_channel && !has_catalog_artist,
+    };
+
     Some(HistoryItem {
         track: Track {
             source_id,
@@ -589,6 +606,7 @@ fn parse_renderer(renderer: &Value, source_position: u32) -> Option<HistoryItem>
             artist,
             album,
             duration_seconds,
+            uploaded_video,
         },
         source_position,
         played_text: None,
@@ -700,6 +718,44 @@ mod tests {
         );
         assert_eq!(snapshot.items[1].track.duration_seconds, Some(245));
         assert_eq!(snapshot.items[1].source_position, 0);
+    }
+
+    #[test]
+    fn marks_only_user_uploads_as_videos_to_identify() {
+        let renderer = |video_type: &str, page_type: &str| {
+            json!({
+                "flexColumns": [
+                    { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [
+                        { "text": "SHINee - Sherlock, Music Core 20120324" }
+                    ] } } },
+                    { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [
+                        { "text": "SHINee", "navigationEndpoint": { "browseEndpoint": {
+                            "browseEndpointContextSupportedConfigs": {
+                                "browseEndpointContextMusicConfig": { "pageType": page_type }
+                            }
+                        } } }
+                    ] } } }
+                ],
+                "overlay": { "musicItemThumbnailOverlayRenderer": { "content": {
+                    "musicPlayButtonRenderer": { "playNavigationEndpoint": { "watchEndpoint": {
+                        "watchEndpointMusicSupportedConfigs": {
+                            "watchEndpointMusicConfig": { "musicVideoType": video_type }
+                        }
+                    } } }
+                } } }
+            })
+        };
+        let uploaded = |video_type, page_type| {
+            parse_renderer(&renderer(video_type, page_type), 0)
+                .unwrap()
+                .track
+                .uploaded_video
+        };
+
+        // An artist's own channel can upload a show clip; the label decides.
+        assert!(uploaded("MUSIC_VIDEO_TYPE_UGC", "MUSIC_PAGE_TYPE_ARTIST"));
+        assert!(!uploaded("MUSIC_VIDEO_TYPE_ATV", "MUSIC_PAGE_TYPE_ARTIST"));
+        assert!(!uploaded("MUSIC_VIDEO_TYPE_OMV", "MUSIC_PAGE_TYPE_ARTIST"));
     }
 
     #[test]

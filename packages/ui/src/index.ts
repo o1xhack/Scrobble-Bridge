@@ -15,6 +15,11 @@ export type RuntimePhase =
   | "retry_waiting"
   | "needs_attention";
 
+export interface VideoPreferences {
+  identify_videos: boolean;
+  submit_unidentified_videos: boolean;
+}
+
 export interface RuntimeStatus {
   phase: RuntimePhase;
   configured: boolean;
@@ -25,12 +30,14 @@ export interface RuntimeStatus {
   lastfm_authorized: boolean;
   lastfm_username: string | null;
   paused: boolean;
+  video_preferences: VideoPreferences;
   last_attempt_at: string | null;
   last_success_at: string | null;
   next_scheduled_at: string | null;
   last_error_code: string | null;
   last_error_message: string | null;
   last_report: SyncReport | null;
+  history_restarted_at: string | null;
   pending: number;
   retryable: number;
   rejected: number;

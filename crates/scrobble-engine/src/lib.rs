@@ -5,11 +5,13 @@ use std::{collections::HashMap, sync::Arc};
 use async_trait::async_trait;
 use chrono::{DateTime, Duration, Utc};
 use lastfm_client::{
-    LastFmClient, LastFmError, LastFmSession, RecentTrack, ScrobbleResult, matches_recent_track,
+    CatalogTrack, LastFmClient, LastFmError, LastFmSession, RecentTrack, ScrobbleResult,
+    matches_recent_track,
 };
 use scrobble_core::{
     HistorySnapshot, OutboxEntry, ReconcileOutcome, ScrobbleCandidate,
-    infer_scrobble_candidates_at_indices, reconcile_history,
+    infer_scrobble_candidates_at_indices, normalize_component, reconcile_history,
+    video_title_candidates,
 };
 use scrobble_storage::{Storage, StorageError};
 use serde::{Deserialize, Serialize};
@@ -23,6 +25,31 @@ pub struct SyncEngineConfig {
     pub duplicate_time_window: Duration,
     pub recent_lookback: Duration,
     pub batch_size: usize,
+    /// How long a history gap must keep recurring before the current window
+    /// becomes the new baseline. Shorter gaps are retried in case the provider
+    /// returned a transient window.
+    pub gap_rebaseline_after: Duration,
+    /// Replace an uploaded video's channel and title with the artist and song
+    /// named in the title, once the Last.fm catalog confirms them.
+    pub identify_videos: bool,
+    /// With identification on, still submit videos that could not be
+    /// identified, under their channel and title.
+    pub submit_unidentified_videos: bool,
+}
+
+/// A catalog match below this audience is too likely to be another user's
+/// mislabeled upload rather than a real release.
+const MIN_CATALOG_LISTENERS: u64 = 1_000;
+
+/// Caps catalog requests per sync so a large backlog of videos cannot trip
+/// Last.fm's rate limit; videos beyond it count as unidentified.
+const MAX_CATALOG_LOOKUPS_PER_SYNC: usize = 40;
+
+enum CatalogMatch {
+    Found(CatalogTrack),
+    NotFound,
+    /// Last.fm was unavailable or the lookup budget ran out.
+    Unchecked,
 }
 
 impl Default for SyncEngineConfig {
@@ -32,6 +59,9 @@ impl Default for SyncEngineConfig {
             duplicate_time_window: Duration::minutes(5),
             recent_lookback: Duration::hours(2),
             batch_size: 50,
+            gap_rebaseline_after: Duration::hours(1),
+            identify_videos: true,
+            submit_unidentified_videos: true,
         }
     }
 }
@@ -95,6 +125,15 @@ pub trait ScrobbleTarget: Send + Sync {
         &self,
         candidates: &[ScrobbleCandidate],
     ) -> Result<Vec<ScrobbleResult>, ProviderFailure>;
+
+    /// Looks up a track in the target's catalog; `None` when it is unknown.
+    async fn catalog_track(
+        &self,
+        _artist: &str,
+        _title: &str,
+    ) -> Result<Option<CatalogTrack>, ProviderFailure> {
+        Ok(None)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -175,8 +214,11 @@ where
             .await
             .map_err(SyncError::History)?;
         let previous = self.storage.load_snapshot(&current.account_id)?;
-        let reconciliation =
-            reconcile_history(previous.as_ref(), current, self.config.minimum_overlap);
+        let reconciliation = reconcile_history(
+            previous.as_ref(),
+            current.clone(),
+            self.config.minimum_overlap,
+        );
 
         let mut report = match reconciliation {
             ReconcileOutcome::Baseline { snapshot } => {
@@ -197,9 +239,21 @@ where
                 let mut report = SyncReport::new(SourceOutcome::Delta);
                 report.overlap_matches = overlap_len;
                 report.discovered = candidates.len();
+                let candidates = self.identify_uploaded_videos(candidates).await;
                 report.enqueued = self
                     .storage
                     .store_snapshot_and_enqueue(&snapshot, &candidates)?;
+                report
+            }
+            ReconcileOutcome::Gap {
+                best_overlap_len, ..
+            } if self.gap_has_persisted(&current)? => {
+                // The last safe window will not align again. Start over from
+                // the current window without backfilling it, so nothing
+                // already submitted can be sent twice.
+                self.storage.store_snapshot_and_enqueue(&current, &[])?;
+                let mut report = SyncReport::new(SourceOutcome::Baseline);
+                report.gap_best_overlap = Some(best_overlap_len);
                 report
             }
             ReconcileOutcome::Gap {
@@ -214,6 +268,85 @@ where
 
         self.dispatch_due(&mut report).await?;
         Ok(report)
+    }
+
+    /// Measures how long the gap has lasted, not how old the snapshot is, so
+    /// one odd window after a long pause is still retried. A clock set back
+    /// restarts the measurement.
+    fn gap_has_persisted(&self, current: &HistorySnapshot) -> Result<bool, StorageError> {
+        match self.storage.gap_started_at(&current.account_id)? {
+            Some(started) if started <= current.observed_at => {
+                Ok(current.observed_at - started >= self.config.gap_rebaseline_after)
+            }
+            _ => {
+                self.storage
+                    .mark_gap_started(&current.account_id, current.observed_at)?;
+                Ok(false)
+            }
+        }
+    }
+
+    /// Never fails the sync, so the history snapshot always advances. A video
+    /// Last.fm could not be asked about is kept under its title even when
+    /// unidentified videos are skipped, since it was never ruled out.
+    async fn identify_uploaded_videos(
+        &self,
+        candidates: Vec<ScrobbleCandidate>,
+    ) -> Vec<ScrobbleCandidate> {
+        if !self.config.identify_videos {
+            return candidates;
+        }
+        let mut lookups_left = MAX_CATALOG_LOOKUPS_PER_SYNC;
+        let mut kept = Vec::with_capacity(candidates.len());
+        for mut candidate in candidates {
+            if candidate.track.uploaded_video {
+                match self
+                    .find_catalog_track(&candidate.track.title, &mut lookups_left)
+                    .await
+                {
+                    CatalogMatch::Found(track) => {
+                        candidate.track.artist = track.artist;
+                        candidate.track.title = track.title;
+                        candidate.track.album = None;
+                    }
+                    CatalogMatch::NotFound if !self.config.submit_unidentified_videos => continue,
+                    CatalogMatch::NotFound | CatalogMatch::Unchecked => {}
+                }
+            }
+            kept.push(candidate);
+        }
+        kept
+    }
+
+    /// Accepts a guess from the video title only when Last.fm knows that exact
+    /// artist and song and enough people listen to it.
+    async fn find_catalog_track(
+        &self,
+        video_title: &str,
+        lookups_left: &mut usize,
+    ) -> CatalogMatch {
+        for (artist, title) in video_title_candidates(video_title) {
+            if *lookups_left == 0 {
+                return CatalogMatch::Unchecked;
+            }
+            *lookups_left -= 1;
+            let track = match self.target.catalog_track(&artist, &title).await {
+                Ok(Some(track)) => track,
+                Ok(None) => continue,
+                Err(failure) if failure.disposition == FailureDisposition::Reject => continue,
+                Err(_) => {
+                    *lookups_left = 0;
+                    return CatalogMatch::Unchecked;
+                }
+            };
+            if track.listeners >= MIN_CATALOG_LISTENERS
+                && normalize_component(&track.artist) == normalize_component(&artist)
+                && normalize_component(&track.title) == normalize_component(&title)
+            {
+                return CatalogMatch::Found(track);
+            }
+        }
+        CatalogMatch::NotFound
     }
 
     async fn dispatch_due(&self, report: &mut SyncReport) -> Result<(), SyncError> {
@@ -401,6 +534,17 @@ impl ScrobbleTarget for LastFmScrobbleTarget {
             .await
             .map_err(|error| lastfm_failure(&error))
     }
+
+    async fn catalog_track(
+        &self,
+        artist: &str,
+        title: &str,
+    ) -> Result<Option<CatalogTrack>, ProviderFailure> {
+        self.client
+            .track_info(artist, title)
+            .await
+            .map_err(|error| lastfm_failure(&error))
+    }
 }
 
 fn history_failure(error: &YtMusicError) -> ProviderFailure {
@@ -476,6 +620,8 @@ mod tests {
         recent: Mutex<Vec<RecentTrack>>,
         submissions: Mutex<Vec<Vec<ScrobbleCandidate>>>,
         failure: Mutex<Option<ProviderFailure>>,
+        catalog: Vec<CatalogTrack>,
+        catalog_unavailable: bool,
     }
 
     #[async_trait]
@@ -505,6 +651,21 @@ mod tests {
                     ignored_message: None,
                 })
                 .collect())
+        }
+
+        async fn catalog_track(
+            &self,
+            artist: &str,
+            title: &str,
+        ) -> Result<Option<CatalogTrack>, ProviderFailure> {
+            if self.catalog_unavailable {
+                return Err(ProviderFailure::retry("lastfm_temporary", "rate limited"));
+            }
+            Ok(self
+                .catalog
+                .iter()
+                .find(|track| track.artist == artist && track.title == title)
+                .cloned())
         }
     }
 
@@ -573,6 +734,125 @@ mod tests {
         assert_eq!(report.submitted, 1);
         assert_eq!(report.accepted, 1);
         assert_eq!(storage.outbox_count(OutboxStatus::Accepted).unwrap(), 1);
+    }
+
+    async fn submitted_video_plays(
+        config: SyncEngineConfig,
+        catalog_unavailable: bool,
+    ) -> Vec<(String, String)> {
+        let storage = Arc::new(Storage::open_in_memory().unwrap());
+        let base_time = Utc.timestamp_opt(1_700_001_000, 0).unwrap();
+        storage
+            .store_snapshot_and_enqueue(&snapshot(&["a", "b"], base_time), &[])
+            .unwrap();
+        let mut current = snapshot(
+            &["a", "b", "motto", "lofi"],
+            base_time + Duration::minutes(9),
+        );
+        for (item, (title, channel)) in current.items[2..].iter_mut().zip([
+            (
+                "Motto - ITZY (있지) [뮤직뱅크/Music Bank] | KBS 260529 방송",
+                "TO1",
+            ),
+            ("1 A.M Study Session [lofi hip hop]", "Lofi Girl"),
+        ]) {
+            item.track.title = title.to_owned();
+            item.track.artist = channel.to_owned();
+            item.track.uploaded_video = true;
+        }
+        let catalog = |title: &str, artist: &str, listeners| CatalogTrack {
+            title: title.to_owned(),
+            artist: artist.to_owned(),
+            listeners,
+        };
+        let target = FakeTarget {
+            catalog: vec![
+                // Someone's mislabeled scrobble of the reversed guess.
+                catalog("ITZY", "Motto", 3),
+                catalog("Motto", "ITZY", 50_000),
+            ],
+            catalog_unavailable,
+            ..FakeTarget::default()
+        };
+        let engine = SyncEngine::new(
+            storage,
+            FakeHistory {
+                snapshots: Mutex::new(vec![current]),
+            },
+            target,
+            config,
+        );
+
+        engine.run_once().await.unwrap();
+        engine
+            .target
+            .submissions
+            .lock()
+            .unwrap()
+            .concat()
+            .into_iter()
+            .map(|candidate| (candidate.track.artist, candidate.track.title))
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn uploaded_videos_are_submitted_as_the_song_the_catalog_confirms() {
+        let identified = ("ITZY".to_owned(), "Motto".to_owned());
+        let unidentified = (
+            "Lofi Girl".to_owned(),
+            "1 A.M Study Session [lofi hip hop]".to_owned(),
+        );
+
+        assert_eq!(
+            submitted_video_plays(SyncEngineConfig::default(), false).await,
+            [identified.clone(), unidentified]
+        );
+        assert_eq!(
+            submitted_video_plays(
+                SyncEngineConfig {
+                    submit_unidentified_videos: false,
+                    ..SyncEngineConfig::default()
+                },
+                false
+            )
+            .await,
+            [identified]
+        );
+        assert_eq!(
+            submitted_video_plays(
+                SyncEngineConfig {
+                    identify_videos: false,
+                    ..SyncEngineConfig::default()
+                },
+                false
+            )
+            .await[0],
+            (
+                "TO1".to_owned(),
+                "Motto - ITZY (있지) [뮤직뱅크/Music Bank] | KBS 260529 방송".to_owned()
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn an_unavailable_catalog_never_drops_videos() {
+        // Even when unidentified videos are skipped, videos Last.fm could not
+        // be asked about are kept under their titles.
+        let submitted = submitted_video_plays(
+            SyncEngineConfig {
+                submit_unidentified_videos: false,
+                ..SyncEngineConfig::default()
+            },
+            true,
+        )
+        .await;
+        assert_eq!(
+            submitted,
+            [(
+                "TO1".to_owned(),
+                "Motto - ITZY (있지) [뮤직뱅크/Music Bank] | KBS 260529 방송".to_owned()
+            )]
+        );
     }
 
     #[tokio::test]
@@ -839,6 +1119,46 @@ mod tests {
         assert_eq!(report.source_outcome, SourceOutcome::Gap);
         assert_eq!(report.submitted, 0);
         assert_eq!(storage.load_snapshot("account").unwrap(), Some(baseline));
+    }
+
+    #[tokio::test]
+    async fn a_long_history_gap_restarts_from_the_current_window_without_backfill() {
+        let storage = Arc::new(Storage::open_in_memory().unwrap());
+        let base_time = Utc::now() - Duration::hours(5);
+        storage
+            .store_snapshot_and_enqueue(&snapshot(&["a", "b", "c"], base_time), &[])
+            .unwrap();
+        let gap_seen = base_time + Duration::hours(3);
+        let history = FakeHistory {
+            snapshots: Mutex::new(vec![
+                snapshot(&["x", "y", "z"], gap_seen),
+                snapshot(&["x", "y", "z"], gap_seen + Duration::minutes(50)),
+                snapshot(&["x", "y", "z"], gap_seen + Duration::minutes(61)),
+                snapshot(&["x", "y", "z", "new"], gap_seen + Duration::minutes(71)),
+            ]),
+        };
+        let engine = SyncEngine::new(
+            storage.clone(),
+            history,
+            FakeTarget::default(),
+            SyncEngineConfig::default(),
+        );
+
+        // A stale snapshot alone is not enough: the gap itself must last.
+        for _ in 0..2 {
+            let report = engine.run_once().await.unwrap();
+            assert_eq!(report.source_outcome, SourceOutcome::Gap);
+        }
+
+        let report = engine.run_once().await.unwrap();
+        assert_eq!(report.source_outcome, SourceOutcome::Baseline);
+        assert_eq!(report.gap_best_overlap, Some(0));
+        assert_eq!(report.enqueued, 0);
+        assert_eq!(report.submitted, 0);
+
+        let report = engine.run_once().await.unwrap();
+        assert_eq!(report.source_outcome, SourceOutcome::Delta);
+        assert_eq!(report.enqueued, 1);
     }
 
     #[tokio::test]

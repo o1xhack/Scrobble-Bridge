@@ -11,6 +11,7 @@
     type RuntimePhase,
     type RuntimeStatus,
     type SyncReport,
+    type VideoPreferences,
   } from "@scrobble-bridge/ui";
   import { listen } from "@tauri-apps/api/event";
   import { enable, disable, isEnabled } from "@tauri-apps/plugin-autostart";
@@ -28,6 +29,7 @@
     Clock,
     DownloadSimple,
     Export,
+    FilmStrip,
     Gear,
     Globe,
     Key,
@@ -59,6 +61,8 @@
       syncing: "Syncing…",
       syncComplete: "Sync complete.",
       syncBaseline: "History baseline saved. New plays will sync from now on.",
+      syncHistoryRestarted:
+        "YouTube Music history had a long gap. Syncing restarted from now; plays during the gap were not sent to Last.fm.",
       syncNoChanges:
         "Checked successfully. No new listening activity was found.",
       syncAccepted: "Synced {count} track(s) to Last.fm.",
@@ -124,6 +128,19 @@
       sharedSecret: "Shared secret",
       saveAndAuthorize: "Save and authorize",
       preferences: "Preferences",
+      videoRules: "Uploaded videos",
+      identifyVideos: "Identify songs in videos",
+      identifyVideosBody:
+        "For concert clips, music shows and other uploads, find the artist and song in the title and submit them only after Last.fm confirms them.",
+      submitUnidentified: "Submit videos that can't be identified",
+      submitUnidentifiedBody:
+        "Send them with the video title and channel name. Turn off to skip them.",
+      videoRuleIdentifySubmit:
+        "Videos are submitted as the song Last.fm confirms; the rest keep the video title.",
+      videoRuleIdentifySkip:
+        "Videos are submitted as the song Last.fm confirms; the rest are skipped.",
+      videoRuleRaw: "Videos are submitted with their title and channel name.",
+      adjust: "Change",
       language: "Language",
       languageBody: "Choose the language used by the desktop App.",
       launchAtLogin: "Launch at login",
@@ -204,6 +221,8 @@
       syncing: "正在同步…",
       syncComplete: "同步完成。",
       syncBaseline: "已保存历史基准；之后出现的新播放会自动同步。",
+      syncHistoryRestarted:
+        "YouTube Music 历史中断太久，已从现在重新开始同步；中断期间的播放没有提交到 Last.fm。",
       syncNoChanges: "检查正常，没有发现新的收听记录。",
       syncAccepted: "已成功同步 {count} 首歌曲到 Last.fm。",
       syncGap:
@@ -263,6 +282,18 @@
       sharedSecret: "Shared Secret",
       saveAndAuthorize: "保存并授权",
       preferences: "偏好设置",
+      videoRules: "视频上传",
+      identifyVideos: "识别视频里的歌曲",
+      identifyVideosBody:
+        "演唱会、打歌节目等普通视频，会从标题中找出歌手和歌名，经 Last.fm 确认后再提交。",
+      submitUnidentified: "提交无法识别的视频",
+      submitUnidentifiedBody: "按视频标题和频道名提交；关闭后会跳过这类视频。",
+      videoRuleIdentifySubmit:
+        "视频会按 Last.fm 确认的歌手和歌名提交；识别不出的按视频标题提交。",
+      videoRuleIdentifySkip:
+        "视频会按 Last.fm 确认的歌手和歌名提交；识别不出的会跳过。",
+      videoRuleRaw: "视频按标题和频道名提交，不做识别。",
+      adjust: "调整",
       language: "语言",
       languageBody: "选择桌面 App 显示的语言。",
       launchAtLogin: "登录时启动",
@@ -360,6 +391,7 @@
   let historyOffset = $state(0);
   let selectedActivity = $state<ActivityEntry | null>(null);
   let launchAtLogin = $state(false);
+  let videoPreferencesBusy = $state(false);
   let busy = $state(false);
   let identityBusy = $state(false);
   let updateBusy = $state(false);
@@ -522,6 +554,8 @@
         return { error: true, value: text.syncIncomplete };
       case "baseline":
         return { error: false, value: text.syncBaseline };
+      case "history_restarted":
+        return { error: false, value: text.syncHistoryRestarted };
       case "synced":
         return {
           error: false,
@@ -550,6 +584,8 @@
 
   function runtimeDetail(current: RuntimeStatus) {
     if (current.last_error_code === "history_gap") return text.syncGap;
+    if (current.last_error_code === "history_restarted")
+      return text.syncHistoryRestarted;
     if (current.last_error_code === "submission_incomplete")
       return text.syncIncomplete;
     if (current.last_error_code === "ytmusic_auth")
@@ -610,6 +646,29 @@
       if (!silent) errorMessage = String(error);
     } finally {
       identityBusy = false;
+    }
+  }
+
+  function videoRuleText(preferences: VideoPreferences) {
+    if (!preferences.identify_videos) return text.videoRuleRaw;
+    return preferences.submit_unidentified_videos
+      ? text.videoRuleIdentifySubmit
+      : text.videoRuleIdentifySkip;
+  }
+
+  async function updateVideoPreferences(change: Partial<VideoPreferences>) {
+    if (!status || videoPreferencesBusy) return;
+    const previous = status.video_preferences;
+    const next = { ...previous, ...change };
+    status.video_preferences = next;
+    videoPreferencesBusy = true;
+    try {
+      await desktop.setVideoPreferences(next);
+    } catch (error) {
+      if (status) status.video_preferences = previous;
+      errorMessage = String(error);
+    } finally {
+      videoPreferencesBusy = false;
     }
   }
 
@@ -962,6 +1021,19 @@
           >
         </div>
       </section>
+
+      {#if status?.ytmusic_configured}
+        <div class="video-rule">
+          <FilmStrip size={18} />
+          <span>{videoRuleText(status.video_preferences)}</span>
+          <button
+            class="text-button"
+            type="button"
+            onclick={() => openView("settings")}
+            >{text.adjust}<CaretRight size={16} /></button
+          >
+        </div>
+      {/if}
 
       <section class="activity-section">
         <div class="section-heading">
@@ -1321,6 +1393,50 @@
               ></select
             >
           </div>
+          {#if status}
+            <div class="setting-row">
+              <span class="row-icon"><FilmStrip size={21} /></span><span
+                class="setting-copy"
+                ><strong>{text.identifyVideos}</strong>
+                <p>{text.identifyVideosBody}</p></span
+              ><button
+                class:active={status.video_preferences.identify_videos}
+                class="switch"
+                type="button"
+                role="switch"
+                disabled={videoPreferencesBusy}
+                aria-checked={status.video_preferences.identify_videos}
+                aria-label={text.identifyVideos}
+                onclick={() =>
+                  updateVideoPreferences({
+                    identify_videos: !status?.video_preferences.identify_videos,
+                  })}><span></span></button
+              >
+            </div>
+            <div class="setting-row">
+              <span class="row-icon"><FilmStrip size={21} /></span><span
+                class="setting-copy"
+                ><strong>{text.submitUnidentified}</strong>
+                <p>{text.submitUnidentifiedBody}</p></span
+              ><button
+                class:active={status.video_preferences
+                  .submit_unidentified_videos}
+                class="switch"
+                type="button"
+                role="switch"
+                disabled={videoPreferencesBusy ||
+                  !status.video_preferences.identify_videos}
+                aria-checked={status.video_preferences
+                  .submit_unidentified_videos}
+                aria-label={text.submitUnidentified}
+                onclick={() =>
+                  updateVideoPreferences({
+                    submit_unidentified_videos:
+                      !status?.video_preferences.submit_unidentified_videos,
+                  })}><span></span></button
+              >
+            </div>
+          {/if}
           <div class="setting-row">
             <span class="row-icon"><Play size={21} /></span><span
               class="setting-copy"

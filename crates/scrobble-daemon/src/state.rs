@@ -7,7 +7,9 @@ use scrobble_engine::{
     LastFmScrobbleTarget, SourceOutcome, SyncEngine, SyncEngineConfig, SyncError, SyncReport,
     YtMusicHistorySource,
 };
-use scrobble_storage::{ActivityPage, SecretVault, Storage, StorageError, VaultError};
+use scrobble_storage::{
+    ActivityPage, SecretVault, Storage, StorageError, VaultError, VideoPreferences,
+};
 use serde::Serialize;
 use thiserror::Error;
 use tokio::sync::{Mutex, Notify, RwLock};
@@ -57,12 +59,16 @@ pub struct RuntimeStatus {
     pub lastfm_authorized: bool,
     pub lastfm_username: Option<String>,
     pub paused: bool,
+    pub video_preferences: VideoPreferences,
     pub last_attempt_at: Option<DateTime<Utc>>,
     pub last_success_at: Option<DateTime<Utc>>,
     pub next_scheduled_at: Option<DateTime<Utc>>,
     pub last_error_code: Option<String>,
     pub last_error_message: Option<String>,
     pub last_report: Option<SyncReport>,
+    /// When syncing last restarted after a long history gap; the notice stays
+    /// visible for a day so people who check rarely still learn of it.
+    pub history_restarted_at: Option<DateTime<Utc>>,
     pub pending: u64,
     pub retryable: u64,
     pub rejected: u64,
@@ -80,12 +86,14 @@ impl Default for RuntimeStatus {
             lastfm_authorized: false,
             lastfm_username: None,
             paused: false,
+            video_preferences: VideoPreferences::default(),
             last_attempt_at: None,
             last_success_at: None,
             next_scheduled_at: None,
             last_error_code: None,
             last_error_message: None,
             last_report: None,
+            history_restarted_at: None,
             pending: 0,
             retryable: 0,
             rejected: 0,
@@ -153,6 +161,8 @@ impl AppState {
         };
         let initial_status = RuntimeStatus {
             paused: stored.paused,
+            video_preferences: stored.video_preferences,
+            history_restarted_at: stored.history_restarted_at,
             phase: if stored.paused {
                 RuntimePhase::Paused
             } else {
@@ -300,11 +310,15 @@ impl AppState {
 
     pub async fn run_sync(&self) -> Result<SyncReport, RuntimeError> {
         let _guard = self.sync_lock.lock().await;
-        if self.status.read().await.paused {
-            return Err(RuntimeError::NotConfigured("synchronization is paused"));
-        }
+        let video_preferences = {
+            let status = self.status.read().await;
+            if status.paused {
+                return Err(RuntimeError::NotConfigured("synchronization is paused"));
+            }
+            status.video_preferences
+        };
 
-        let engine = match self.build_engine() {
+        let engine = match self.build_engine(video_preferences) {
             Ok(engine) => engine,
             Err(error) => {
                 self.record_setup_error(&error).await;
@@ -326,6 +340,12 @@ impl AppState {
                 status.next_scheduled_at = chrono::Duration::from_std(self.sync_interval)
                     .ok()
                     .map(|interval| now + interval);
+                if matches!(report.source_outcome, SourceOutcome::Baseline)
+                    && report.gap_best_overlap.is_some()
+                {
+                    self.storage.mark_history_restarted(RUNTIME_STATE_ID, now)?;
+                    status.history_restarted_at = Some(now);
+                }
                 if matches!(report.source_outcome, SourceOutcome::Gap) {
                     status.last_error_code = Some("history_gap".to_owned());
                     status.last_error_message = Some(
@@ -336,6 +356,15 @@ impl AppState {
                     status.last_error_code = Some("submission_incomplete".to_owned());
                     status.last_error_message =
                         Some("One or more scrobbles remain retryable or were rejected".to_owned());
+                } else if status
+                    .history_restarted_at
+                    .is_some_and(|restarted| now - restarted < chrono::Duration::hours(24))
+                {
+                    status.last_error_code = Some("history_restarted".to_owned());
+                    status.last_error_message = Some(
+                        "YouTube Music history had a long gap; syncing restarted from the current history without backfilling the gap"
+                            .to_owned(),
+                    );
                 } else {
                     status.last_error_code = None;
                     status.last_error_message = None;
@@ -362,6 +391,16 @@ impl AppState {
             RuntimePhase::NeedsSetup
         };
         status.next_scheduled_at = None;
+        Ok(())
+    }
+
+    pub async fn set_video_preferences(
+        &self,
+        preferences: VideoPreferences,
+    ) -> Result<(), RuntimeError> {
+        self.storage
+            .set_video_preferences(RUNTIME_STATE_ID, preferences)?;
+        self.status.write().await.video_preferences = preferences;
         Ok(())
     }
 
@@ -416,6 +455,7 @@ impl AppState {
 
     fn build_engine(
         &self,
+        video_preferences: VideoPreferences,
     ) -> Result<SyncEngine<YtMusicHistorySource, LastFmScrobbleTarget>, RuntimeError> {
         let cookie = self.required_secret(YTMUSIC_COOKIE, "YouTube Music credentials")?;
         let account_id = self.required_secret(YTMUSIC_ACCOUNT_ID, "YouTube Music account")?;
@@ -446,7 +486,11 @@ impl AppState {
             Arc::clone(&self.storage),
             history,
             target,
-            SyncEngineConfig::default(),
+            SyncEngineConfig {
+                identify_videos: video_preferences.identify_videos,
+                submit_unidentified_videos: video_preferences.submit_unidentified_videos,
+                ..SyncEngineConfig::default()
+            },
         ))
     }
 

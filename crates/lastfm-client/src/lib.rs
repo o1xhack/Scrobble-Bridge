@@ -99,6 +99,14 @@ pub struct RecentTrack {
     pub now_playing: bool,
 }
 
+/// A track as Last.fm's catalog knows it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CatalogTrack {
+    pub title: String,
+    pub artist: String,
+    pub listeners: u64,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ScrobbleResult {
     pub candidate_id: Uuid,
@@ -225,6 +233,27 @@ impl LastFmClient {
         parse_recent_tracks(&payload)
     }
 
+    /// Looks up a track in the Last.fm catalog. Returns `None` when Last.fm
+    /// does not know the track.
+    pub async fn track_info(
+        &self,
+        artist: &str,
+        title: &str,
+    ) -> Result<Option<CatalogTrack>, LastFmError> {
+        let mut parameters = BTreeMap::new();
+        parameters.insert("api_key".to_owned(), self.credentials.api_key.clone());
+        parameters.insert("method".to_owned(), "track.getInfo".to_owned());
+        parameters.insert("artist".to_owned(), artist.to_owned());
+        parameters.insert("track".to_owned(), title.to_owned());
+        parameters.insert("autocorrect".to_owned(), "1".to_owned());
+
+        match self.signed_request(Method::GET, parameters).await {
+            Ok(payload) => Ok(parse_track_info(&payload)),
+            Err(LastFmError::Api { code: 6, .. }) => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+
     pub async fn scrobble(
         &self,
         session: &LastFmSession,
@@ -320,6 +349,21 @@ impl LastFmClient {
         }
         Ok(payload)
     }
+}
+
+fn parse_track_info(payload: &Value) -> Option<CatalogTrack> {
+    let track = payload.get("track")?;
+    let title = track.get("name")?.as_str()?.trim();
+    let artist = track.pointer("/artist/name")?.as_str()?.trim();
+    let listeners = match track.get("listeners")? {
+        Value::String(value) => value.parse().ok()?,
+        value => value.as_u64()?,
+    };
+    (!title.is_empty() && !artist.is_empty()).then(|| CatalogTrack {
+        title: title.to_owned(),
+        artist: artist.to_owned(),
+        listeners,
+    })
 }
 
 pub fn api_signature(parameters: &BTreeMap<String, String>, shared_secret: &str) -> String {
@@ -519,6 +563,25 @@ mod tests {
         assert_eq!(tracks.len(), 2);
         assert_eq!(tracks[0].played_at.unwrap().timestamp(), 1_700_000_000);
         assert!(tracks[1].now_playing);
+    }
+
+    #[test]
+    fn parses_catalog_track_with_corrected_names() {
+        let payload = serde_json::json!({
+            "track": {
+                "name": "Hold On Tight",
+                "listeners": "123456",
+                "artist": { "name": "aespa" }
+            }
+        });
+        assert_eq!(
+            parse_track_info(&payload),
+            Some(CatalogTrack {
+                title: "Hold On Tight".to_owned(),
+                artist: "aespa".to_owned(),
+                listeners: 123_456,
+            })
+        );
     }
 
     #[test]

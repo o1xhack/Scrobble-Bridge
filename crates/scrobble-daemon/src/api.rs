@@ -14,6 +14,7 @@ use hmac::{Hmac, KeyInit, Mac};
 use lastfm_client::{LastFmClient, LastFmCredentials};
 use rand::random;
 use scrobble_core::OutboxStatus;
+use scrobble_storage::VideoPreferences;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tower_http::services::{ServeDir, ServeFile};
@@ -159,6 +160,7 @@ pub fn router(state: Arc<AppState>, config: &DaemonConfig) -> Router {
         .route("/sync", post(sync_now))
         .route("/pause", post(pause))
         .route("/resume", post(resume))
+        .route("/preferences/videos", put(set_video_preferences))
         .route("/credentials/ytmusic", put(save_ytmusic_credentials))
         .route("/ytmusic/identity/refresh", post(refresh_ytmusic_identity))
         .route("/lastfm/application", put(save_lastfm_application))
@@ -263,6 +265,16 @@ async fn resume(
     state.set_paused(false).await?;
     state.trigger.notify_one();
     Ok(Json(MessageResponse { message: "resumed" }))
+}
+
+async fn set_video_preferences(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(preferences): Json<VideoPreferences>,
+) -> Result<Json<MessageResponse>, ApiError> {
+    authorize(&headers, &state)?;
+    state.set_video_preferences(preferences).await?;
+    Ok(Json(MessageResponse { message: "saved" }))
 }
 
 async fn save_ytmusic_credentials(

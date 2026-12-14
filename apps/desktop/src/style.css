@@ -1017,3 +1017,25 @@ footer > span.running {
     grid-column: 1;
   }
 }
+
+.video-rule {
+  align-items: center;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  color: var(--muted);
+  display: flex;
+  font-size: 13px;
+  gap: 10px;
+  padding: 8px 10px 8px 16px;
+}
+
+.video-rule span {
+  flex: 1;
+}
+
+.video-rule .text-button {
+  align-items: center;
+  display: inline-flex;
+  gap: 2px;
+}

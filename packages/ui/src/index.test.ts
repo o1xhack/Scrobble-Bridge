@@ -52,6 +52,17 @@ describe("classifySyncReport", () => {
     ).toEqual({ kind: "error", reason: "history_gap" });
   });
 
+  it("tells the user when a long gap restarted syncing", () => {
+    expect(
+      classifySyncReport(
+        report({ source_outcome: "baseline", gap_best_overlap: 0 }),
+      ),
+    ).toEqual({ kind: "success", reason: "history_restarted" });
+    expect(classifySyncReport(report({ source_outcome: "baseline" }))).toEqual(
+      { kind: "success", reason: "baseline" },
+    );
+  });
+
   it("reports incomplete Last.fm submissions as an error", () => {
     expect(classifySyncReport(report({ retryable: 1 }))).toEqual({
       kind: "error",
