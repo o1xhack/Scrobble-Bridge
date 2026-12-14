@@ -19,9 +19,12 @@ pub fn video_title_candidates(title: &str) -> Vec<(String, String)> {
             .filter(|part| !part.is_empty())
             .collect::<Vec<_>>();
         for pair in parts.windows(2) {
-            let (left, right) = (strip_quoted(pair[0]), strip_quoted(pair[1]));
-            push_pair(&mut forward, &left, &right);
-            push_pair(&mut reversed, &right, &left);
+            for left in quote_variants(pair[0]) {
+                for right in quote_variants(pair[1]) {
+                    push_pair(&mut forward, &left, &right);
+                    push_pair(&mut reversed, &right, &left);
+                }
+            }
         }
     }
 
@@ -82,14 +85,27 @@ fn segments(title: &str) -> Vec<String> {
         .collect()
 }
 
-/// Removes quoted labels such as `'COMEBACK'` that precede a name.
-fn strip_quoted(value: &str) -> String {
+/// A quoted part is either a label such as `'COMEBACK'` before a name or the
+/// name itself, as in `aespa - "Hold On Tight"`, so try both readings.
+fn quote_variants(value: &str) -> Vec<String> {
+    let mut variants = vec![strip_quoted(value, false)];
+    let unquoted = strip_quoted(value, true);
+    if !variants.contains(&unquoted) {
+        variants.push(unquoted);
+    }
+    variants
+}
+
+/// Removes quoted parts, or with `keep_content` only their quote marks.
+fn strip_quoted(value: &str, keep_content: bool) -> String {
     let mut result = String::with_capacity(value.len());
     let mut closing = None;
     for character in value.chars() {
         if let Some(close) = closing {
             if character == close {
                 closing = None;
+            } else if keep_content {
+                result.push(character);
             }
             continue;
         }
@@ -191,6 +207,20 @@ mod tests {
             "陳奕迅 - 浮誇 @ Eason's Moving On Stage 1 2007 演唱會【1080P Live】",
             "陳奕迅",
             "浮誇"
+        ));
+    }
+
+    #[test]
+    fn keeps_a_quoted_song_name() {
+        assert!(contains(
+            "aespa - \"Hold On Tight\"",
+            "aespa",
+            "Hold On Tight"
+        ));
+        assert!(contains(
+            "aespa - ‘Next Level’ (Live)",
+            "aespa",
+            "Next Level"
         ));
     }
 
