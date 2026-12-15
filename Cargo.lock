@@ -2218,7 +2218,7 @@ dependencies = [
 
 [[package]]
 name = "lastfm-client"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "axum",
  "chrono",
@@ -3594,7 +3594,7 @@ checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
 
 [[package]]
 name = "scrobble-bridge-desktop"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "base64 0.23.1",
  "chrono",
@@ -3624,7 +3624,7 @@ dependencies = [
 
 [[package]]
 name = "scrobble-core"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "chrono",
  "serde",
@@ -3636,7 +3636,7 @@ dependencies = [
 
 [[package]]
 name = "scrobble-daemon"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -3664,7 +3664,7 @@ dependencies = [
 
 [[package]]
 name = "scrobble-engine"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "async-trait",
  "chrono",
@@ -3681,7 +3681,7 @@ dependencies = [
 
 [[package]]
 name = "scrobble-ipc"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "directories",
  "interprocess",
@@ -3692,7 +3692,7 @@ dependencies = [
 
 [[package]]
 name = "scrobble-keyring"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "keyring",
  "scrobble-storage",
@@ -3700,7 +3700,7 @@ dependencies = [
 
 [[package]]
 name = "scrobble-native-host"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "interprocess",
  "scrobble-ipc",
@@ -3711,7 +3711,7 @@ dependencies = [
 
 [[package]]
 name = "scrobble-storage"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "base64 0.23.1",
  "chacha20poly1305",
@@ -5920,7 +5920,7 @@ dependencies = [
 
 [[package]]
 name = "ytmusic-client"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "axum",
  "chrono",

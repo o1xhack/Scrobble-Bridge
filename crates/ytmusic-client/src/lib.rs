@@ -591,13 +591,14 @@ fn parse_renderer(renderer: &Value, source_position: u32) -> Option<HistoryItem>
 
     // YouTube Music labels user uploads UGC. Without that label, an uploader
     // channel standing in for the artist means the same thing.
-    let uploaded_video = match renderer
+    let video_type = renderer
         .pointer("/overlay/musicItemThumbnailOverlayRenderer/content/musicPlayButtonRenderer/playNavigationEndpoint/watchEndpoint/watchEndpointMusicSupportedConfigs/watchEndpointMusicConfig/musicVideoType")
-        .and_then(Value::as_str)
-    {
+        .and_then(Value::as_str);
+    let uploaded_video = match video_type {
         Some(video_type) => video_type == "MUSIC_VIDEO_TYPE_UGC",
         None => has_uploader_channel && !has_catalog_artist,
     };
+    let official_video = video_type == Some("MUSIC_VIDEO_TYPE_OFFICIAL_SOURCE_MUSIC");
 
     Some(HistoryItem {
         track: Track {
@@ -607,6 +608,7 @@ fn parse_renderer(renderer: &Value, source_position: u32) -> Option<HistoryItem>
             album,
             duration_seconds,
             uploaded_video,
+            official_video,
         },
         source_position,
         played_text: None,
@@ -721,7 +723,7 @@ mod tests {
     }
 
     #[test]
-    fn marks_only_user_uploads_as_videos_to_identify() {
+    fn marks_uploads_and_official_videos_to_identify() {
         let renderer = |video_type: &str, page_type: &str| {
             json!({
                 "flexColumns": [
@@ -752,10 +754,26 @@ mod tests {
                 .uploaded_video
         };
 
+        let official = |video_type, page_type| {
+            parse_renderer(&renderer(video_type, page_type), 0)
+                .unwrap()
+                .track
+                .official_video
+        };
+
         // An artist's own channel can upload a show clip; the label decides.
         assert!(uploaded("MUSIC_VIDEO_TYPE_UGC", "MUSIC_PAGE_TYPE_ARTIST"));
         assert!(!uploaded("MUSIC_VIDEO_TYPE_ATV", "MUSIC_PAGE_TYPE_ARTIST"));
         assert!(!uploaded("MUSIC_VIDEO_TYPE_OMV", "MUSIC_PAGE_TYPE_ARTIST"));
+        // A TV channel's music show stage is labeled an official source.
+        let show = "MUSIC_VIDEO_TYPE_OFFICIAL_SOURCE_MUSIC";
+        assert!(official(show, "MUSIC_PAGE_TYPE_USER_CHANNEL"));
+        assert!(!uploaded(show, "MUSIC_PAGE_TYPE_USER_CHANNEL"));
+        assert!(!official(
+            "MUSIC_VIDEO_TYPE_UGC",
+            "MUSIC_PAGE_TYPE_USER_CHANNEL"
+        ));
+        assert!(!official("MUSIC_VIDEO_TYPE_ATV", "MUSIC_PAGE_TYPE_ARTIST"));
     }
 
     #[test]

@@ -14,6 +14,11 @@ pub struct Track {
     /// the title may need identifying before it is scrobbled.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub uploaded_video: bool,
+    /// A video from an official source, such as a TV music show stage, whose
+    /// title may name the song. Official songs carry the same label, so an
+    /// unidentified one is still a song and is never skipped.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub official_video: bool,
 }
 
 impl Track {
@@ -29,6 +34,7 @@ impl Track {
             album: None,
             duration_seconds: None,
             uploaded_video: false,
+            official_video: false,
         }
     }
 }
