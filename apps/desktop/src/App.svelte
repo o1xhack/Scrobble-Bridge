@@ -134,11 +134,11 @@
         "For concert clips, music shows and other uploads, find the artist and song in the title and submit them only after Last.fm confirms them.",
       submitUnidentified: "Submit videos that can't be identified",
       submitUnidentifiedBody:
-        "Send them with the video title and channel name. Turn off to skip them.",
+        "Send them with the video title and channel name. Turn off to skip videos uploaded by fans; official videos are always sent.",
       videoRuleIdentifySubmit:
         "Videos are submitted as the song Last.fm confirms; the rest keep the video title.",
       videoRuleIdentifySkip:
-        "Videos are submitted as the song Last.fm confirms; the rest are skipped.",
+        "Videos are submitted as the song Last.fm confirms; other fan uploads are skipped.",
       videoRuleRaw: "Videos are submitted with their title and channel name.",
       adjust: "Change",
       language: "Language",
@@ -287,11 +287,11 @@
       identifyVideosBody:
         "演唱会、打歌节目等普通视频，会从标题中找出歌手和歌名，经 Last.fm 确认后再提交。",
       submitUnidentified: "提交无法识别的视频",
-      submitUnidentifiedBody: "按视频标题和频道名提交；关闭后会跳过这类视频。",
+      submitUnidentifiedBody: "按视频标题和频道名提交；关闭后会跳过个人上传的这类视频，官方视频始终提交。",
       videoRuleIdentifySubmit:
         "视频会按 Last.fm 确认的歌手和歌名提交；识别不出的按视频标题提交。",
       videoRuleIdentifySkip:
-        "视频会按 Last.fm 确认的歌手和歌名提交；识别不出的会跳过。",
+        "视频会按 Last.fm 确认的歌手和歌名提交；识别不出的个人上传视频会跳过。",
       videoRuleRaw: "视频按标题和频道名提交，不做识别。",
       adjust: "调整",
       language: "语言",

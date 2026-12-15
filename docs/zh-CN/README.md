@@ -25,14 +25,14 @@
 <p align="center">
   <a href="https://scrobble-bridge.o1xhack.com">项目官网</a>
   &nbsp;·&nbsp;
-  <a href="https://github.com/o1xhack/Scrobble-Bridge/releases/download/v1.1.0/Scrobble.Bridge_1.1.0_aarch64.dmg"><strong>下载 Mac 版（Apple Silicon）</strong></a>
+  <a href="https://github.com/o1xhack/Scrobble-Bridge/releases/download/v1.2.0/Scrobble.Bridge_1.2.0_aarch64.dmg"><strong>下载 Mac 版（Apple Silicon）</strong></a>
   &nbsp;·&nbsp;
   <a href="https://chromewebstore.google.com/detail/scrobble-bridge-youtube-m/pajhbkokjhgdekhhjpcfoijbjhejjfke"><strong>安装 Chrome 扩展</strong></a>
 </p>
 
 Scrobble Bridge 把你的 YouTube Music 收听历史同步到 Last.fm。它可以在 Mac 或 Windows 电脑后台常驻，也可以在 NAS 上作为 Docker 服务持续运行。只要一次播放进入同一 YouTube Music 账号的云端历史，即使音乐来自手机、平板、电视或另一台电脑，Scrobble Bridge 也可以发现并同步。
 
-> **平台状态：**v1.1 只在 Apple Silicon Mac 上做过运行测试。Intel Mac 版本已经完成打包，但没有在 Intel 硬件上运行验证。Windows 和 Docker/NAS 版本均为 **Experimental（实验性版本）**，尚未做对应平台的运行测试；Windows 安装程序未签名。
+> **平台状态：**v1.2 只在 Apple Silicon Mac 上做过运行测试。Intel Mac 版本已经完成打包，但没有在 Intel 硬件上运行验证。Windows 和 Docker/NAS 版本均为 **Experimental（实验性版本）**，尚未做对应平台的运行测试；Windows 安装程序未签名。
 
 > Scrobble Bridge 是非官方独立项目，与 Google、YouTube 或 Last.fm 没有隶属或合作关系。YouTube Music 没有提供本项目所需的公开历史 API；当前实现使用浏览器凭据访问内部 Web endpoint，因此可能随上游变化而需要维护。播放时间根据历史窗口推算，不应当视为精确收听日志。
 
@@ -61,9 +61,9 @@ flowchart LR
 
 ## 下载
 
-- **[下载 Mac 版（Apple Silicon）](https://github.com/o1xhack/Scrobble-Bridge/releases/download/v1.1.0/Scrobble.Bridge_1.1.0_aarch64.dmg)**
+- **[下载 Mac 版（Apple Silicon）](https://github.com/o1xhack/Scrobble-Bridge/releases/download/v1.2.0/Scrobble.Bridge_1.2.0_aarch64.dmg)**
 - **[安装 Chrome 扩展](https://chromewebstore.google.com/detail/scrobble-bridge-youtube-m/pajhbkokjhgdekhhjpcfoijbjhejjfke)**：从 Chrome Web Store 安装。
-- **[Windows 10/11 x64 — Experimental（实验性）](https://github.com/o1xhack/Scrobble-Bridge/releases/download/v1.1.0/Scrobble.Bridge_1.1.0_x64-setup.exe)**：未经运行测试，安装程序未签名。
+- **[Windows 10/11 x64 — Experimental（实验性）](https://github.com/o1xhack/Scrobble-Bridge/releases/download/v1.2.0/Scrobble.Bridge_1.2.0_x64-setup.exe)**：未经运行测试，安装程序未签名。
 - **[Docker / NAS — Experimental（实验性）](../docker-nas.md)**：自托管部署，未经运行测试。
 
 扩展上线且兼容的桌面安装包发布后，即可完成商店版连接设置。
@@ -73,11 +73,11 @@ flowchart LR
 
 | 平台              | 下载                                                                                                                                                 | 状态                                   |
 | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| Apple Silicon Mac | [DMG](https://github.com/o1xhack/Scrobble-Bridge/releases/download/v1.1.0/Scrobble.Bridge_1.1.0_aarch64.dmg)                                            | 推荐；已在 Apple Silicon 上运行测试    |
-| Intel Mac         | [DMG](https://github.com/o1xhack/Scrobble-Bridge/releases/download/v1.1.0/Scrobble.Bridge_1.1.0_x86_64.dmg)                                             | Beta；已打包，未在 Intel 硬件测试      |
-| Windows 10/11 x64 | [实验性安装程序](https://github.com/o1xhack/Scrobble-Bridge/releases/download/v1.1.0/Scrobble.Bridge_1.1.0_x64-setup.exe)                                 | Experimental；未经运行测试且未签名     |
+| Apple Silicon Mac | [DMG](https://github.com/o1xhack/Scrobble-Bridge/releases/download/v1.2.0/Scrobble.Bridge_1.2.0_aarch64.dmg)                                            | 推荐；已在 Apple Silicon 上运行测试    |
+| Intel Mac         | [DMG](https://github.com/o1xhack/Scrobble-Bridge/releases/download/v1.2.0/Scrobble.Bridge_1.2.0_x86_64.dmg)                                             | Beta；已打包，未在 Intel 硬件测试      |
+| Windows 10/11 x64 | [实验性安装程序](https://github.com/o1xhack/Scrobble-Bridge/releases/download/v1.2.0/Scrobble.Bridge_1.2.0_x64-setup.exe)                                 | Experimental；未经运行测试且未签名     |
 
-[校验和与 v1.1 全部文件](https://github.com/o1xhack/Scrobble-Bridge/releases/tag/v1.1.0)可以在 Release 页面找到。请不要从第三方镜像下载 Scrobble Bridge。
+[校验和与 v1.2 全部文件](https://github.com/o1xhack/Scrobble-Bridge/releases/tag/v1.2.0)可以在 Release 页面找到。请不要从第三方镜像下载 Scrobble Bridge。
 
 ### 在 macOS 安装
 
@@ -92,7 +92,7 @@ flowchart LR
 
 ### Windows 安装
 
-> **Experimental（实验性版本）：**Windows 版本尚未做运行测试，v1.1 安装程序也没有代码签名。Windows 可能显示“未知发布者”提示；只建议愿意测试早期版本的用户使用。
+> **Experimental（实验性版本）：**Windows 版本尚未做运行测试，v1.2 安装程序也没有代码签名。Windows 可能显示“未知发布者”提示；只建议愿意测试早期版本的用户使用。
 
 1. 从 [Releases 页面](https://github.com/o1xhack/Scrobble-Bridge/releases) 下载 x64 安装程序。
 2. 运行当前用户安装程序，从开始菜单启动 Scrobble Bridge。

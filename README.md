@@ -25,14 +25,14 @@
 <p align="center">
   <a href="https://scrobble-bridge.o1xhack.com">Official website</a>
   &nbsp;·&nbsp;
-  <a href="https://github.com/o1xhack/Scrobble-Bridge/releases/download/v1.1.0/Scrobble.Bridge_1.1.0_aarch64.dmg"><strong>Mac download (Apple silicon)</strong></a>
+  <a href="https://github.com/o1xhack/Scrobble-Bridge/releases/download/v1.2.0/Scrobble.Bridge_1.2.0_aarch64.dmg"><strong>Mac download (Apple silicon)</strong></a>
   &nbsp;·&nbsp;
   <a href="https://chromewebstore.google.com/detail/scrobble-bridge-youtube-m/pajhbkokjhgdekhhjpcfoijbjhejjfke"><strong>Install the Chrome extension</strong></a>
 </p>
 
 Scrobble Bridge keeps your YouTube Music listening history in sync with Last.fm. It can stay in the background on a Mac or Windows PC, or run continuously as a Docker service on a NAS. Once a play reaches the cloud history of the same YouTube Music account, Scrobble Bridge can discover it even if the music was played on a phone, tablet, TV, or another computer.
 
-> **Platform status:** v1.1 has been runtime-tested only on an Apple silicon Mac. The Intel Mac build is packaged but has not been tested on Intel hardware. Windows and Docker/NAS builds are **Experimental** and have not received platform runtime testing. The Windows installer is unsigned.
+> **Platform status:** v1.2 has been runtime-tested only on an Apple silicon Mac. The Intel Mac build is packaged but has not been tested on Intel hardware. Windows and Docker/NAS builds are **Experimental** and have not received platform runtime testing. The Windows installer is unsigned.
 
 > Scrobble Bridge is an independent project and is not affiliated with Google, YouTube, or Last.fm. YouTube Music does not provide the public history API this project needs. The current integration uses browser credentials with an internal web endpoint and may require maintenance when upstream behavior changes. Play times are inferred from history windows and should not be treated as an exact listening log.
 
@@ -61,9 +61,9 @@ The Chrome extension requests YouTube access only after you explicitly enable au
 
 ## Download
 
-- **[Download for Mac (Apple silicon)](https://github.com/o1xhack/Scrobble-Bridge/releases/download/v1.1.0/Scrobble.Bridge_1.1.0_aarch64.dmg)**
+- **[Download for Mac (Apple silicon)](https://github.com/o1xhack/Scrobble-Bridge/releases/download/v1.2.0/Scrobble.Bridge_1.2.0_aarch64.dmg)**
 - **[Install the Chrome extension](https://chromewebstore.google.com/detail/scrobble-bridge-youtube-m/pajhbkokjhgdekhhjpcfoijbjhejjfke)** from the Chrome Web Store.
-- **[Windows 10/11 x64 — Experimental](https://github.com/o1xhack/Scrobble-Bridge/releases/download/v1.1.0/Scrobble.Bridge_1.1.0_x64-setup.exe)**: not runtime-tested; installer unsigned.
+- **[Windows 10/11 x64 — Experimental](https://github.com/o1xhack/Scrobble-Bridge/releases/download/v1.2.0/Scrobble.Bridge_1.2.0_x64-setup.exe)**: not runtime-tested; installer unsigned.
 - **[Docker / NAS — Experimental](docs/docker-nas.md)**: self-hosted deployment; not runtime-tested.
 
 Store-based setup requires both the published extension and a compatible desktop installer.
@@ -73,11 +73,11 @@ Store-based setup requires both the published extension and a compatible desktop
 
 | Platform               | Download                                                                                                                                             | Status                                          |
 | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
-| Mac with Apple silicon | [DMG](https://github.com/o1xhack/Scrobble-Bridge/releases/download/v1.1.0/Scrobble.Bridge_1.1.0_aarch64.dmg)                                            | Recommended; runtime-tested on Apple silicon    |
-| Intel Mac              | [DMG](https://github.com/o1xhack/Scrobble-Bridge/releases/download/v1.1.0/Scrobble.Bridge_1.1.0_x86_64.dmg)                                             | Beta; packaged but not tested on Intel hardware |
-| Windows 10/11 x64      | [Experimental installer](https://github.com/o1xhack/Scrobble-Bridge/releases/download/v1.1.0/Scrobble.Bridge_1.1.0_x64-setup.exe)                       | Experimental; untested and unsigned             |
+| Mac with Apple silicon | [DMG](https://github.com/o1xhack/Scrobble-Bridge/releases/download/v1.2.0/Scrobble.Bridge_1.2.0_aarch64.dmg)                                            | Recommended; runtime-tested on Apple silicon    |
+| Intel Mac              | [DMG](https://github.com/o1xhack/Scrobble-Bridge/releases/download/v1.2.0/Scrobble.Bridge_1.2.0_x86_64.dmg)                                             | Beta; packaged but not tested on Intel hardware |
+| Windows 10/11 x64      | [Experimental installer](https://github.com/o1xhack/Scrobble-Bridge/releases/download/v1.2.0/Scrobble.Bridge_1.2.0_x64-setup.exe)                       | Experimental; untested and unsigned             |
 
-[Checksums and all v1.1 assets](https://github.com/o1xhack/Scrobble-Bridge/releases/tag/v1.1.0) are available on the release page. Do not download Scrobble Bridge from third-party mirrors.
+[Checksums and all v1.2 assets](https://github.com/o1xhack/Scrobble-Bridge/releases/tag/v1.2.0) are available on the release page. Do not download Scrobble Bridge from third-party mirrors.
 
 ### Install on macOS
 
@@ -92,7 +92,7 @@ Closing the main window leaves the background service running. Reopen it from th
 
 ### Install on Windows
 
-> **Experimental:** the Windows build has not received runtime testing and the v1.1 installer is unsigned. Windows may show an unknown-publisher warning. Use it only if you are comfortable testing an early build.
+> **Experimental:** the Windows build has not received runtime testing and the v1.2 installer is unsigned. Windows may show an unknown-publisher warning. Use it only if you are comfortable testing an early build.
 
 1. Download the x64 setup executable from the [Releases page](https://github.com/o1xhack/Scrobble-Bridge/releases).
 2. Run the per-user installer and launch Scrobble Bridge from the Start menu.

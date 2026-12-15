@@ -299,7 +299,7 @@ where
         let mut lookups_left = MAX_CATALOG_LOOKUPS_PER_SYNC;
         let mut kept = Vec::with_capacity(candidates.len());
         for mut candidate in candidates {
-            if candidate.track.uploaded_video {
+            if candidate.track.uploaded_video || candidate.track.official_video {
                 match self
                     .find_catalog_track(&candidate.track.title, &mut lookups_left)
                     .await
@@ -309,7 +309,12 @@ where
                         candidate.track.title = track.title;
                         candidate.track.album = None;
                     }
-                    CatalogMatch::NotFound if !self.config.submit_unidentified_videos => continue,
+                    CatalogMatch::NotFound
+                        if candidate.track.uploaded_video
+                            && !self.config.submit_unidentified_videos =>
+                    {
+                        continue;
+                    }
                     CatalogMatch::NotFound | CatalogMatch::Unchecked => {}
                 }
             }
@@ -746,19 +751,24 @@ mod tests {
             .store_snapshot_and_enqueue(&snapshot(&["a", "b"], base_time), &[])
             .unwrap();
         let mut current = snapshot(
-            &["a", "b", "motto", "lofi"],
+            &["a", "b", "motto", "lofi", "best-friend"],
             base_time + Duration::minutes(9),
         );
-        for (item, (title, channel)) in current.items[2..].iter_mut().zip([
+        // YouTube Music labels a music show stage and an official song alike,
+        // and an official song title can look like "artist - song".
+        for (item, (title, channel, uploaded)) in current.items[2..].iter_mut().zip([
             (
                 "Motto - ITZY (있지) [뮤직뱅크/Music Bank] | KBS 260529 방송",
                 "TO1",
+                false,
             ),
-            ("1 A.M Study Session [lofi hip hop]", "Lofi Girl"),
+            ("1 A.M Study Session [lofi hip hop]", "Lofi Girl", true),
+            ("摯友 - Best Friend", "A-Lin", false),
         ]) {
             item.track.title = title.to_owned();
             item.track.artist = channel.to_owned();
-            item.track.uploaded_video = true;
+            item.track.uploaded_video = uploaded;
+            item.track.official_video = !uploaded;
         }
         let catalog = |title: &str, artist: &str, listeners| CatalogTrack {
             title: title.to_owned(),
@@ -796,16 +806,18 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn uploaded_videos_are_submitted_as_the_song_the_catalog_confirms() {
+    async fn videos_are_submitted_as_the_song_the_catalog_confirms() {
         let identified = ("ITZY".to_owned(), "Motto".to_owned());
         let unidentified = (
             "Lofi Girl".to_owned(),
             "1 A.M Study Session [lofi hip hop]".to_owned(),
         );
 
+        let official_song = ("A-Lin".to_owned(), "摯友 - Best Friend".to_owned());
+
         assert_eq!(
             submitted_video_plays(SyncEngineConfig::default(), false).await,
-            [identified.clone(), unidentified]
+            [identified.clone(), unidentified, official_song.clone()]
         );
         assert_eq!(
             submitted_video_plays(
@@ -816,7 +828,7 @@ mod tests {
                 false
             )
             .await,
-            [identified]
+            [identified, official_song]
         );
         assert_eq!(
             submitted_video_plays(
@@ -848,10 +860,13 @@ mod tests {
         .await;
         assert_eq!(
             submitted,
-            [(
-                "TO1".to_owned(),
-                "Motto - ITZY (있지) [뮤직뱅크/Music Bank] | KBS 260529 방송".to_owned()
-            )]
+            [
+                (
+                    "TO1".to_owned(),
+                    "Motto - ITZY (있지) [뮤직뱅크/Music Bank] | KBS 260529 방송".to_owned()
+                ),
+                ("A-Lin".to_owned(), "摯友 - Best Friend".to_owned()),
+            ]
         );
     }
 
